@@ -92,7 +92,8 @@ final class Store: ObservableObject {
         ("Groq", "https://api.groq.com/openai/v1"),
         ("DeepSeek", "https://api.deepseek.com/v1"),
         ("LiteLLM", "http://localhost:4000/v1"),
-        ("Ollama", "http://localhost:11434/v1")
+        ("Ollama", "http://localhost:11434/v1"),
+        ("کاستوم", "")
     ]
 
     var availableModels: [String] {
@@ -108,9 +109,10 @@ final class Store: ObservableObject {
     var totalRequests: Int { providers.reduce(0) { $0 + $1.keys.reduce(0) { $0 + $1.requests } } }
 
     func addProvider(_ name: String, _ url: String) {
-        var p = Provider(name: name, baseURL: url)
+        var p = Provider(name: url.isEmpty ? "پروایدر دلخواه" : name, baseURL: url)
         p.keys = [APIKey(label: "کلید ۱", key: "")]
         providers.append(p)
+        if url.isEmpty { setToast("نام و Base URL پروایدر کاستوم را وارد کنید") }
     }
 
     func deleteProvider(_ id: UUID) {

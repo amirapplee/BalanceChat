@@ -397,7 +397,8 @@ function renderSettingsTab() {
 const PROVIDER_TEMPLATES = [
   ['OpenAI', 'https://api.openai.com/v1'], ['OpenRouter', 'https://openrouter.ai/api/v1'],
   ['Groq', 'https://api.groq.com/openai/v1'], ['DeepSeek', 'https://api.deepseek.com/v1'],
-  ['LiteLLM', 'http://localhost:4000/v1'], ['Ollama', 'http://localhost:11434/v1']
+  ['LiteLLM', 'http://localhost:4000/v1'], ['Ollama', 'http://localhost:11434/v1'],
+  ['کاستوم', '']
 ];
 
 function maxTok() {
@@ -572,8 +573,10 @@ $('#modalRoot').addEventListener('click', async e => {
   const tpl = e.target.closest('[data-tpl]');
   if (tpl) {
     const [name, url] = PROVIDER_TEMPLATES[+tpl.dataset.tpl];
-    state.providers.push({ id: uid(), name, baseUrl: url, enabled: true, serveAll: true, models: [], keys: [{ id: uid(), label: 'کلید ۱', key: '', tokens: 0, requests: 0 }] });
-    save(); renderSettingsTab(); renderSidebar(); return;
+    state.providers.push({ id: uid(), name: url ? name : 'پروایدر دلخواه', baseUrl: url, enabled: true, serveAll: true, models: [], keys: [{ id: uid(), label: 'کلید ۱', key: '', tokens: 0, requests: 0 }] });
+    save(); renderSettingsTab(); renderSidebar();
+    if (!url) toast('نام و Base URL پروایدر کاستوم را وارد کنید', 4000);
+    return;
   }
 
   // --- balance tab ---

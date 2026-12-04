@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a11">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>BalanceChat — کلاینت چت با بالانس توکن</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <button id="btnMenu" class="icon-btn" title="گفتگوها">☰</button>
+    <div id="modelWrap">
+      <select id="modelSelect"></select>
+      <button id="btnChatSettings" class="icon-btn" title="تنظیمات گفتگو">⚙</button>
+    </div>
+    <button id="btnNewChat" class="icon-btn accent" title="گفتگوی جدید">＋</button>
+  </header>
+
+  <div id="sidebarOverlay" hidden></div>
+  <aside id="sidebar">
+    <div class="side-head">
+      <span>گفتگوها</span>
+      <button id="btnCloseSide" class="icon-btn">✕</button>
+    </div>
+    <div id="convList"></div>
+    <div class="side-foot">
+      <div id="usageSummary"></div>
+      <button id="btnSettings" class="side-btn">⚙ تنظیمات و پروایدرها</button>
+    </div>
+  </aside>
+
+  <main id="chat"><div id="messages"></div></main>
+
+  <footer id="composer">
+    <textarea id="input" rows="1" placeholder="پیام…"></textarea>
+    <button id="btnSend">ارسال</button>
+  </footer>
+</div>
+<div id="modalRoot" hidden></div>
+<div id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

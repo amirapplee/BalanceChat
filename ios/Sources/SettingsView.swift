@@ -1,0 +1,355 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var tab = 0
+    @State private var showReset = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("", selection: $tab) {
+                    Text("پروایدرها").tag(0)
+                    Text("بالانس").tag(1)
+                    Text("درباره").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+
+                ScrollView {
+                    VStack(spacing: 12) {
+                        if tab == 0 { providersTab }
+                        else if tab == 1 { balanceTab }
+                        else { aboutTab }
+                    }
+                    .padding(14)
+                }
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("تنظیمات")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("بستن") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    // MARK: - پروایدرها
+
+    private var providersTab: some View {
+        VStack(spacing: 12) {
+            Text("هر پروایدر (سازگار با OpenAI) می‌تواند چند کلید داشته باشد. درخواست‌ها بین کلیدهای فعال «\(store.settings.strategy == "round_robin" ? "نوبتی" : "کم‌مصرف‌ترین")» بالانس می‌شوند. کلیدها فقط روی همین گوشی می‌مانند.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Store.templates.indices, id: \.self) { i in
+                        let t = Store.templates[i]
+                        Button("+ \(t.0)") { store.addProvider(t.0, t.1) }
+                            .buttonStyle(Pressable())
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(Theme.field))
+                            .overlay(Capsule().stroke(Theme.line))
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            ForEach(store.providers) { p in
+                ProviderCard(provider: store.providerBinding(p.id))
+            }
+
+            if store.providers.isEmpty {
+                Text("هنوز پروایدری نیست. از دکمه‌های بالا اضافه کنید.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.dim)
+                    .padding(.vertical, 24)
+            }
+        }
+    }
+
+    // MARK: - بالانس
+
+    private var balanceTab: some View {
+        VStack(spacing: 12) {
+            card {
+                Text("استراتژی بالانس").font(.system(size: 14, weight: .bold))
+                Picker("", selection: $store.settings.strategy) {
+                    Text("کم‌مصرف‌ترین کلید").tag("least_used")
+                    Text("نوبتی (Round-Robin)").tag("round_robin")
+                }
+                .pickerStyle(.segmented)
+                Text("در حالت «کم‌مصرف‌ترین»، هر درخواست به کلیدی می‌رود که کمترین توکن را مصرف کرده؛ پس مصرف بین همه کلیدها و پروایدرها متعادل می‌شود.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.dim)
+            }
+
+            card {
+                Toggle("در خطا، کلید/پروایدر بعدی امتحان شود (Failover)", isOn: $store.settings.failover)
+                    .font(.system(size: 13))
+                Text("اگر کلید اول خطا داد (سهمیه تمام‌شده، کلید نامعتبر، خطای شبکه)، درخواست خودکار به کلید بعدی می‌رود.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.dim)
+                if let last = store.lastChoice {
+                    Text("آخرین پاسخ از: \(last)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.mint)
+                }
+            }
+        }
+    }
+
+    // MARK: - درباره
+
+    private var aboutTab: some View {
+        card {
+            Text("BalanceChat").font(.system(size: 18, weight: .heavy))
+            Text("کلاینت چت برای سرورهای سازگار با OpenAI (OpenAI، OpenRouter، Groq، DeepSeek، LiteLLM، Ollama و…).\nچند پروایدر و چند کلید با بالانس خودکار مصرف توکن و جابجایی در خطا.\nهمه‌ی داده‌ها و کلیدها فقط روی همین گوشی می‌مانند.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.dim)
+                .lineSpacing(4)
+            Text("مصرف کل: \(fmtTokens(store.totalTokens)) توکن · \(store.totalRequests) درخواست")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.dim)
+
+            if let json = exportText() {
+                ShareLink(item: json) {
+                    Text("اشتراک‌گذاری گفتگوها (JSON)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(Capsule().fill(Theme.brand))
+                }
+                .buttonStyle(Pressable())
+            }
+
+            Button(role: .destructive) {
+                showReset = true
+            } label: {
+                Text("پاک کردن همه داده‌ها")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.danger)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(Theme.danger.opacity(0.12)))
+            }
+            .buttonStyle(Pressable())
+        }
+        .alert("همه گفتگوها، پروایدرها و کلیدها پاک شوند؟", isPresented: $showReset) {
+            Button("پاک کن", role: .destructive) { store.resetAll() }
+            Button("لغو", role: .cancel) {}
+        }
+    }
+
+    private func exportText() -> String? {
+        guard !store.conversations.isEmpty else { return nil }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        guard let data = try? enc.encode(store.conversations) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.line))
+    }
+}
+
+struct ProviderCard: View {
+    @EnvironmentObject private var store: Store
+    @Binding var provider: Provider
+    @State private var manual = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Toggle("", isOn: $provider.enabled).labelsHidden()
+                Text(provider.name.isEmpty ? "پروایدر" : provider.name)
+                    .font(.system(size: 14, weight: .bold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Button { store.deleteProvider(provider.id) } label: {
+                    Text("حذف")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.danger)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(Theme.danger.opacity(0.12)))
+                }
+                .buttonStyle(Pressable())
+            }
+
+            field("نام", text: $provider.name)
+            field("Base URL", text: $provider.baseURL, ltr: true)
+
+            HStack(spacing: 8) {
+                Toggle("سرو همه مدل‌ها", isOn: $provider.serveAll)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.dim)
+                Spacer(minLength: 4)
+                Button {
+                    Task { await store.fetchModels(provider.id) }
+                } label: {
+                    Text("دریافت مدل‌ها")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(Theme.brand))
+                }
+                .buttonStyle(Pressable())
+            }
+
+            if !provider.models.isEmpty {
+                Text(provider.models.prefix(6).joined(separator: ", ") + (provider.models.count > 6 ? " +\(provider.models.count - 6)" : ""))
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(2)
+            }
+
+            HStack(spacing: 6) {
+                TextField("افزودن مدل دستی (با کاما)", text: $manual)
+                    .font(.system(size: 12))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .padding(9)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg2))
+                Button {
+                    store.addModels(provider.id, from: manual)
+                    manual = ""
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 12, weight: .bold))
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(Theme.field))
+                        .overlay(Circle().stroke(Theme.line))
+                }
+                .foregroundStyle(Theme.text)
+            }
+
+            Rectangle().fill(Theme.line).frame(height: 1)
+
+            ForEach(provider.keys) { k in
+                KeyRow(key: store.keyBinding(provider.id, k.id), pid: provider.id)
+            }
+
+            Button { store.addKey(provider.id) } label: {
+                Text("+ کلید جدید")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Theme.brand))
+            }
+            .buttonStyle(Pressable())
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.line))
+    }
+
+    private func field(_ label: String, text: Binding<String>, ltr: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.dim)
+                .frame(width: 58, alignment: .leading)
+            TextField(label, text: text)
+                .font(.system(size: 13))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .multilineTextAlignment(.leading)
+                .environment(\.layoutDirection, ltr ? .leftToRight : .rightToLeft)
+                .padding(9)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg2))
+        }
+    }
+}
+
+struct KeyRow: View {
+    @EnvironmentObject private var store: Store
+    @Binding var key: APIKey
+    let pid: UUID
+    @State private var reveal = false
+
+    var body: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 6) {
+                TextField("برچسب", text: $key.label)
+                    .font(.system(size: 12))
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+                    .padding(8)
+                    .frame(width: 84)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Theme.bg2))
+
+                Group {
+                    if reveal {
+                        TextField("sk-…", text: $key.key)
+                    } else {
+                        SecureField("sk-…", text: $key.key)
+                    }
+                }
+                .font(.system(size: 12))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .environment(\.layoutDirection, .leftToRight)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 9).fill(Theme.bg2))
+
+                Button { reveal.toggle() } label: {
+                    Image(systemName: reveal ? "eye.slash" : "eye")
+                        .font(.system(size: 12))
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Theme.field))
+                }
+                .foregroundStyle(Theme.dim)
+            }
+
+            HStack(spacing: 8) {
+                Toggle("", isOn: Binding(get: { !key.disabled }, set: { key.disabled = !$0 }))
+                    .labelsHidden()
+                Text("\(fmtTokens(key.tokens)) · \(key.requests) req")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.dim)
+                usageBar
+                Button("صفر") { store.resetKey(pid, key.id) }
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.dim)
+                Spacer(minLength: 0)
+                Button { store.deleteKey(pid, key.id) } label: {
+                    Image(systemName: "trash").font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(Theme.danger)
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.bg2.opacity(0.7)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line))
+    }
+
+    private var usageBar: some View {
+        Capsule()
+            .fill(Theme.field)
+            .frame(width: 64, height: 6)
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(LinearGradient(colors: [Theme.mint, Theme.accent], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(2, 64 * CGFloat(key.tokens) / CGFloat(store.maxKeyTokens)))
+            }
+    }
+}

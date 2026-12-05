@@ -5,6 +5,8 @@
 - `index.html` / `app.js` / `style.css` — نسخه‌ی وب (پیش‌نمایش با Run)
 - `ios/` — نسخه‌ی iOS (SwiftUI)
 
+مخزن عمومی است و مک‌های ابری GitHub Actions روی آن رایگان‌اند؛ هر push یک IPA تازه می‌سازد.
+
 ## گرفتن IPA بدون مک
 
 فایل IPA **بدون امضا** روی GitHub Actions با مک ابری ساخته می‌شود:

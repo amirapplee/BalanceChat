@@ -3,9 +3,6 @@ name: Build unsigned IPA
 on:
   push:
     branches: [main]
-    paths:
-      - "ios/**"
-      - ".github/workflows/ios-ipa.yml"
   workflow_dispatch:
 
 jobs:

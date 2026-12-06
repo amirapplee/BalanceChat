@@ -24,6 +24,7 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Manual
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGNING_ALLOWED: NO
@@ -41,6 +42,10 @@ targets:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Dark
         ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: برای حرف زدن با مدل، صدا از میکروفون ضبط و به متن تبدیل می‌شود.
+        NSSpeechRecognitionUsageDescription: برای تبدیل گفتار فارسی به متن در پیام‌ها.
+        NSCameraUsageDescription: برای گرفتن عکس و فرستادن آن به مدل.
+        NSPhotoLibraryUsageDescription: برای انتخاب عکس و فرستادن آن به مدل.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true

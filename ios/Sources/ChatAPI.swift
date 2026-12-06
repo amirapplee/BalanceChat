@@ -3,6 +3,16 @@ import Foundation
 struct ChatMsg: Codable {
     let role: String
     let content: String
+    var images: [String] = []
+
+    var json: [String: Any] {
+        if images.isEmpty { return ["role": role, "content": content] }
+        var parts: [[String: Any]] = [["type": "text", "text": content]]
+        for url in images {
+            parts.append(["type": "image_url", "image_url": ["url": url]])
+        }
+        return ["role": role, "content": parts]
+    }
 }
 
 struct Candidate {

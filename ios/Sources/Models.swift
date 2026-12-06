@@ -38,6 +38,7 @@ struct Message: Codable, Identifiable, Hashable {
     var completionTokens: Int?
     var cost: Double?
     var estimate = false
+    var images: [String] = [] // data:image/jpeg;base64,…
 }
 
 struct Conversation: Codable, Identifiable, Hashable {

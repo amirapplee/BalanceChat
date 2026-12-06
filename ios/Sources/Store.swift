@@ -230,12 +230,14 @@ final class Store: ObservableObject {
 
     // MARK: - ارسال و استریم
 
-    func send(_ text: String) {
+    func send(_ text: String, images: [String] = []) {
         guard !generating, let i = activeIndex else { return }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        conversations[i].messages.append(Message(role: .user, content: t))
-        if conversations[i].title == "گفتگوی جدید" { conversations[i].title = String(t.prefix(32)) }
+        guard !t.isEmpty || !images.isEmpty else { return }
+        conversations[i].messages.append(Message(role: .user, content: t, images: images))
+        if conversations[i].title == "گفتگوی جدید" {
+            conversations[i].title = t.isEmpty ? "پیام تصویری" : String(t.prefix(32))
+        }
         start(i)
     }
 
@@ -260,7 +262,7 @@ final class Store: ObservableObject {
         let sys = conv.system.trimmingCharacters(in: .whitespacesAndNewlines)
         if !sys.isEmpty { payload.append(ChatMsg(role: "system", content: sys)) }
         for m in conv.messages where m.role == .user || m.role == .assistant {
-            payload.append(ChatMsg(role: m.role.rawValue, content: m.content))
+            payload.append(ChatMsg(role: m.role.rawValue, content: m.content, images: m.images))
         }
         streamText = ""
         generating = true
@@ -311,7 +313,7 @@ final class Store: ObservableObject {
         var body: [String: Any] = [
             "model": model,
             "stream": true,
-            "messages": payload.map { ["role": $0.role, "content": $0.content] }
+            "messages": payload.map { $0.json }
         ]
         if let temp { body["temperature"] = temp }
         if let maxT { body["max_tokens"] = maxT }

@@ -127,7 +127,7 @@ struct SettingsView: View {
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(Capsule().fill(store.activeConversation?.agentEnabled == true ? Theme.brand : Theme.field))
+                            .background(Capsule().fill(store.activeConversation?.agentEnabled == true ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Theme.field)))
                     }
                     .buttonStyle(Pressable())
                 }

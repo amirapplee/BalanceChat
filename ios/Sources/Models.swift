@@ -26,7 +26,7 @@ struct Provider: Codable, Identifiable, Hashable {
 }
 
 struct Message: Codable, Identifiable, Hashable {
-    enum Role: String, Codable { case user, assistant, error }
+    enum Role: String, Codable { case user, assistant, error, tool }
     var id = UUID()
     var role: Role
     var content: String
@@ -38,7 +38,11 @@ struct Message: Codable, Identifiable, Hashable {
     var completionTokens: Int?
     var cost: Double?
     var estimate = false
-    var images: [String] = [] // data:image/jpeg;base64,…
+    var images: [String] = []        // data:image/jpeg;base64,…
+    var toolName: String?            // نام ابزار (برای مرحله‌های ایجنت)
+    var toolArgs: String?            // آرگومان‌ها برای نمایش
+    var toolID: String?              // tool_call_id برای برگرداندن نتیجه به مدل
+    var toolCallsJSON: String?       // tool_calls خام مدل برای پیام بعدی
 }
 
 struct Conversation: Codable, Identifiable, Hashable {
@@ -50,6 +54,7 @@ struct Conversation: Codable, Identifiable, Hashable {
     var temperature: Double?
     var maxTokens: Int?
     var messages: [Message] = []
+    var agentEnabled = false
 
     var usedTokens: Int { messages.reduce(0) { $0 + ($1.promptTokens ?? 0) + ($1.completionTokens ?? 0) } }
     var totalCost: Double { messages.reduce(0) { $0 + ($1.cost ?? 0) } }
@@ -60,6 +65,12 @@ struct Settings: Codable {
     var failover = true
     var lastModel: String?
     var pricing: [String: Price] = Settings.defaultPricing
+    // ایجنت
+    var agentMaxSteps = 6
+    var askApproval = true
+    var toolWebFetch = true
+    var toolCalculator = true
+    var mcp: [MCPServer] = []
 
     static let defaultPricing: [String: Price] = [
         "gpt-4o": Price(p: 2.5, c: 10),

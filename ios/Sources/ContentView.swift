@@ -40,17 +40,68 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showChatSettings) { ChatSettingsView() }
         .overlay(alignment: .bottom) {
-            if let t = store.toast {
-                Text(t)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 11)
-                    .background(Capsule().fill(Theme.bg2))
+            VStack(spacing: 8) {
+                if let status = store.toolStatus {
+                    HStack(spacing: 8) {
+                        ProgressView().tint(Theme.accent)
+                        Text(status).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Capsule().fill(Theme.bg2.opacity(0.95)))
                     .overlay(Capsule().stroke(Theme.line))
-                    .padding(.bottom, 130)
-                    .transition(.opacity)
+                }
+                if let ask = store.pendingTool {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("اجرای ابزار: \(ask.name)")
+                            .font(.system(size: 13, weight: .bold))
+                        Text(ask.arguments)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Theme.dim)
+                            .lineLimit(5)
+                            .environment(\.layoutDirection, .leftToRight)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(spacing: 8) {
+                            Button {
+                                store.resolveApproval(true)
+                            } label: {
+                                Text("اجرا")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 20).padding(.vertical, 9)
+                                    .background(Capsule().fill(Theme.brand))
+                            }
+                            .buttonStyle(Pressable())
+                            Button {
+                                store.resolveApproval(false)
+                            } label: {
+                                Text("رد")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.danger)
+                                    .padding(.horizontal, 18).padding(.vertical, 9)
+                                    .background(Capsule().fill(Theme.danger.opacity(0.12)))
+                            }
+                            .buttonStyle(Pressable())
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.bg2))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.mint.opacity(0.4)))
+                    .padding(.horizontal, 12)
+                }
+                if let t = store.toast {
+                    Text(t)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.text)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 11)
+                        .background(Capsule().fill(Theme.bg2))
+                        .overlay(Capsule().stroke(Theme.line))
+                        .transition(.opacity)
+                }
             }
+            .padding(.bottom, 118)
+            .transition(.opacity)
         }
         .alert("خطا", isPresented: Binding(get: { dictation.error != nil },
                                          set: { if !$0 { dictation.error = nil } })) {
@@ -74,6 +125,11 @@ struct ContentView: View {
 
             Spacer(minLength: 4)
             modelMenu
+
+            Button { store.toggleAgent() } label: {
+                Image(systemName: "sparkles").font(.system(size: 16, weight: .semibold))
+            }
+            .buttonStyle(RoundButton(accent: store.activeConversation?.agentEnabled == true))
 
             Button { showChatSettings = true } label: {
                 Image(systemName: "slider.horizontal.3").font(.system(size: 16, weight: .semibold))
@@ -140,7 +196,7 @@ struct ContentView: View {
                         ForEach(conv.messages) { m in
                             MessageBubble(role: m.role, text: m.content,
                                           meta: m.role == .assistant ? metaLine(m) : nil,
-                                          images: m.images)
+                                          images: m.images, toolName: m.toolName)
                         }
                         if store.generating {
                             MessageBubble(role: .assistant, text: store.streamText)
@@ -374,9 +430,21 @@ struct MessageBubble: View {
     let text: String
     var meta: String? = nil
     var images: [String] = []
+    var toolName: String? = nil
 
     var body: some View {
         VStack(alignment: role == .user ? .trailing : .leading, spacing: 5) {
+            if role == .tool {
+                HStack(spacing: 6) {
+                    Image(systemName: "puzzlepiece.extension.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.mint)
+                    Text(toolName ?? "ابزار")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.mint)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if !images.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(images.indices, id: \.self) { i in
@@ -427,6 +495,7 @@ struct MessageBubble: View {
         switch role {
         case .user: return AnyShapeStyle(Theme.brand)
         case .error: return AnyShapeStyle(Theme.danger.opacity(0.16))
+        case .tool: return AnyShapeStyle(Theme.mint.opacity(0.1))
         case .assistant: return AnyShapeStyle(Theme.card)
         }
     }

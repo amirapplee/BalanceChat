@@ -11,6 +11,10 @@ final class Store: ObservableObject {
     @Published var streamText = ""
     @Published var toast: String?
     @Published var lastChoice: String?
+    @Published var pendingTool: ToolAsk?
+    @Published var toolStatus: String?
+
+    private var approvalCont: CheckedContinuation<Bool, Never>?
 
     private var task: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
@@ -238,7 +242,7 @@ final class Store: ObservableObject {
         if conversations[i].title == "گفتگوی جدید" {
             conversations[i].title = t.isEmpty ? "پیام تصویری" : String(t.prefix(32))
         }
-        start(i)
+        if conversations[i].agentEnabled { startAgent(i) } else { start(i) }
     }
 
     func regenerate() {
@@ -246,7 +250,205 @@ final class Store: ObservableObject {
         while let last = conversations[i].messages.last, last.role != .user {
             conversations[i].messages.removeLast()
         }
-        start(i)
+        if conversations[i].agentEnabled { startAgent(i) } else { start(i) }
+    }
+
+    func toggleAgent() {
+        guard let i = activeIndex else { return }
+        conversations[i].agentEnabled.toggle()
+        setToast(conversations[i].agentEnabled ? "ایجنت روشن شد — مرحله‌ها در چت دیده می‌شوند" : "ایجنت خاموش شد")
+    }
+
+    // MARK: - ایجنت
+
+    func resolveApproval(_ ok: Bool) {
+        approvalCont?.resume(returning: ok)
+        approvalCont = nil
+        pendingTool = nil
+    }
+
+    private func approval(for ask: ToolAsk) async -> Bool {
+        if !settings.askApproval { return true }
+        pendingTool = ask
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            approvalCont = continuation
+        }
+    }
+
+    private struct ChatOnce {
+        let content: String
+        let calls: [ToolCall]
+        let rawToolCalls: String?
+    }
+
+    private func startAgent(_ i: Int) {
+        guard conversations.indices.contains(i) else { return }
+        if conversations[i].modelId == nil { conversations[i].modelId = availableModels.first ?? settings.lastModel }
+        guard let model = conversations[i].modelId else { setToast("اول یک مدل انتخاب کنید"); return }
+        generating = true
+        streamText = ""
+        task = Task { [weak self] in
+            await self?.agentLoop(index: i, model: model)
+        }
+    }
+
+    private func agentLoop(index i: Int, model: String) async {
+        let maxSteps = max(2, min(settings.agentMaxSteps, 12))
+        for _ in 0..<maxSteps {
+            if Task.isCancelled { break }
+            do {
+                guard conversations.indices.contains(i) else { break }
+                let tools = ToolBox.payload(settings: settings)
+                let r = try await chatOnce(index: i, model: model, tools: tools)
+                if !r.content.isEmpty || !r.calls.isEmpty {
+                    var m = Message(role: .assistant, content: r.content)
+                    m.model = model
+                    m.toolCallsJSON = r.rawToolCalls
+                    if !r.calls.isEmpty {
+                        m.toolName = r.calls.map { $0.name }.joined(separator: ", ")
+                        m.toolArgs = r.calls.map { $0.arguments }.joined(separator: "\n")
+                    }
+                    conversations[i].messages.append(m)
+                }
+                if r.calls.isEmpty { break }
+                for call in r.calls {
+                    if Task.isCancelled { break }
+                    let ok = await approval(for: ToolAsk(name: call.name, arguments: call.arguments))
+                    if !ok {
+                        conversations[i].messages.append(Message(role: .tool, content: "⛔ رد شد", toolName: call.name, toolID: call.id))
+                        continue
+                    }
+                    toolStatus = "اجرای \(call.name)…"
+                    do {
+                        let out = try await ToolBox.execute(call, settings: settings)
+                        toolStatus = nil
+                        conversations[i].messages.append(Message(role: .tool, content: String(out.prefix(20000)), toolName: call.name, toolArgs: call.arguments, toolID: call.id))
+                    } catch {
+                        toolStatus = nil
+                        conversations[i].messages.append(Message(role: .tool, content: "خطا: \(error.localizedDescription)", toolName: call.name, toolID: call.id))
+                    }
+                }
+            } catch {
+                if isCancelled(error) { break }
+                if conversations.indices.contains(i) {
+                    conversations[i].messages.append(Message(role: .error, content: "⛔ " + error.localizedDescription))
+                }
+                break
+            }
+        }
+        toolStatus = nil
+        generating = false
+    }
+
+    private func chatOnce(index i: Int, model: String, tools: [[String: Any]]) async throws -> ChatOnce {
+        let conv = conversations[i]
+        var messages: [[String: Any]] = []
+        let sys = conv.system.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sys.isEmpty { messages.append(["role": "system", "content": sys]) }
+        for m in conv.messages {
+            switch m.role {
+            case .user:
+                messages.append(["role": "user", "content": m.content])
+            case .assistant:
+                var item: [String: Any] = ["role": "assistant", "content": m.content]
+                if let raw = m.toolCallsJSON, let data = raw.data(using: .utf8),
+                   let arr = try? JSONSerialization.jsonObject(with: data) {
+                    item["tool_calls"] = arr
+                }
+                messages.append(item)
+            case .tool:
+                messages.append(["role": "tool", "tool_call_id": m.toolID ?? "", "content": m.content])
+            case .error:
+                break
+            }
+        }
+
+        var cands = candidates(for: model)
+        if !settings.failover { cands = Array(cands.prefix(1)) }
+        if cands.isEmpty { throw ToolError.message("هیچ کلید فعالی برای «\(model)» نیست") }
+
+        var lastError = "درخواست ناموفق بود"
+        for cand in cands {
+            do {
+                var body: [String: Any] = ["model": model, "messages": messages, "stream": false]
+                if !tools.isEmpty {
+                    body["tools"] = tools
+                    body["tool_choice"] = "auto"
+                }
+                if let t = conv.temperature { body["temperature"] = t }
+                if let mx = conv.maxTokens { body["max_tokens"] = mx }
+                guard let url = URL(string: trimmedSlash(cand.provider.baseURL) + "/chat/completions"),
+                      url.scheme != nil else { throw ChatError.badURL }
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 300
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue("Bearer \(cand.key.key.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
+                req.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+                let (data, response) = try await URLSession.shared.data(for: req)
+                guard let http = response as? HTTPURLResponse else { throw ToolError.message("پاسخی از سرور نیامد") }
+                if http.statusCode != 200 {
+                    throw ChatError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+                }
+                guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let choices = root["choices"] as? [[String: Any]],
+                      let first = choices.first,
+                      let message = first["message"] as? [String: Any] else {
+                    throw ToolError.message("پاسخ قابل خواندن نبود")
+                }
+                if let usage = root["usage"] as? [String: Any] {
+                    record(cand, usage["prompt_tokens"] as? Int ?? 0, usage["completion_tokens"] as? Int ?? 0)
+                }
+                let content = message["content"] as? String ?? ""
+                var calls: [ToolCall] = []
+                var raw: String?
+                if let arr = message["tool_calls"] as? [[String: Any]] {
+                    if let d = try? JSONSerialization.data(withJSONObject: arr),
+                       let s = String(data: d, encoding: .utf8) { raw = s }
+                    for item in arr {
+                        guard let fn = item["function"] as? [String: Any],
+                              let name = fn["name"] as? String else { continue }
+                        calls.append(ToolCall(id: item["id"] as? String ?? UUID().uuidString,
+                                              name: name,
+                                              arguments: fn["arguments"] as? String ?? "{}"))
+                    }
+                }
+                return ChatOnce(content: content, calls: calls, rawToolCalls: raw)
+            } catch {
+                if isCancelled(error) { throw error }
+                lastError = error.localizedDescription
+                if !settings.failover { break }
+            }
+        }
+        throw ToolError.message(lastError)
+    }
+
+    func addMCPServer() {
+        settings.mcp.append(MCPServer(name: "MCP", url: "", key: ""))
+    }
+
+    func deleteMCPServer(_ id: UUID) {
+        settings.mcp.removeAll { $0.id == id }
+    }
+
+    func mcpBinding(_ id: UUID) -> Binding<MCPServer> {
+        Binding(get: { self.settings.mcp.first(where: { $0.id == id }) ?? MCPServer(name: "", url: "", key: "") },
+                set: { s in if let i = self.settings.mcp.firstIndex(where: { $0.id == id }) { self.settings.mcp[i] = s } })
+    }
+
+    func connectMCP(_ id: UUID) async {
+        guard let server = settings.mcp.first(where: { $0.id == id }) else { return }
+        setToast("اتصال به MCP…")
+        do {
+            let tools = try await MCPClient.listTools(server)
+            if let i = settings.mcp.firstIndex(where: { $0.id == id }) {
+                settings.mcp[i].tools = tools
+            }
+            setToast("\(tools.count) ابزار از \(server.name.isEmpty ? "MCP" : server.name) دریافت شد")
+        } catch {
+            setToast("MCP ناموفق: \(error.localizedDescription)")
+        }
     }
 
     func stop() {

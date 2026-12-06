@@ -12,7 +12,8 @@ struct SettingsView: View {
                 Picker("", selection: $tab) {
                     Text("پروایدرها").tag(0)
                     Text("بالانس").tag(1)
-                    Text("درباره").tag(2)
+                    Text("ایجنت").tag(2)
+                    Text("درباره").tag(3)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
@@ -22,6 +23,7 @@ struct SettingsView: View {
                     VStack(spacing: 12) {
                         if tab == 0 { providersTab }
                         else if tab == 1 { balanceTab }
+                        else if tab == 2 { agentTab }
                         else { aboutTab }
                     }
                     .padding(14)
@@ -105,6 +107,70 @@ struct SettingsView: View {
                     Text("آخرین پاسخ از: \(last)")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.mint)
+                }
+            }
+        }
+    }
+
+    // MARK: - ایجنت
+
+    private var agentTab: some View {
+        VStack(spacing: 12) {
+            card {
+                HStack {
+                    Text("ایجنت").font(.system(size: 15, weight: .bold))
+                    Spacer()
+                    Button {
+                        store.toggleAgent()
+                    } label: {
+                        Text(store.activeConversation?.agentEnabled == true ? "روشن" : "خاموش")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(Capsule().fill(store.activeConversation?.agentEnabled == true ? Theme.brand : Theme.field))
+                    }
+                    .buttonStyle(Pressable())
+                }
+                Stepper("حداکثر مرحله: \(store.settings.agentMaxSteps)", value: $store.settings.agentMaxSteps, in: 2...12)
+                    .font(.system(size: 13))
+                Toggle("قبل از اجرای ابزار بپرس", isOn: $store.settings.askApproval)
+                    .font(.system(size: 13))
+                Text("ابزار خودکار: web_fetch (خواندن صفحهٔ وب) و calculator. مدل باید tool-calling را پشتیبانی کند (gpt-4o / gpt-4.1 / claude / gemini و…). با ایجنت روشن، پاسخ‌ها مرحله‌به‌مرحله و بدون استریم می‌آیند و مرحله‌ها در چت دیده می‌شوند.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.dim)
+                    .lineSpacing(3)
+            }
+
+            card {
+                Toggle("web_fetch — خواندن صفحهٔ وب", isOn: $store.settings.toolWebFetch)
+                    .font(.system(size: 13))
+                Toggle("calculator — ماشین‌حساب", isOn: $store.settings.toolCalculator)
+                    .font(.system(size: 13))
+            }
+
+            card {
+                HStack {
+                    Text("سرورهای MCP").font(.system(size: 14, weight: .bold))
+                    Spacer()
+                    Button {
+                        store.addMCPServer()
+                    } label: {
+                        Text("+ افزودن")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(Capsule().fill(Theme.brand))
+                    }
+                    .buttonStyle(Pressable())
+                }
+                ForEach(store.settings.mcp) { s in
+                    MCPServerRow(server: store.mcpBinding(s.id))
+                }
+                if store.settings.mcp.isEmpty {
+                    Text("سرور MCP ریموت (https) اضافه کنید؛ با «اتصال»، ابزارهایش خودکار به ایجنت اضافه می‌شوند.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.dim)
+                        .lineSpacing(3)
                 }
             }
         }
@@ -351,5 +417,66 @@ struct KeyRow: View {
                     .fill(LinearGradient(colors: [Theme.mint, Theme.accent], startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(2, 64 * CGFloat(key.tokens) / CGFloat(store.maxKeyTokens)))
             }
+    }
+}
+
+
+
+struct MCPServerRow: View {
+    @EnvironmentObject private var store: Store
+    @Binding var server: MCPServer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Toggle("", isOn: $server.enabled).labelsHidden()
+                TextField("نام", text: $server.name)
+                    .font(.system(size: 13))
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg2))
+                Button { store.deleteMCPServer(server.id) } label: {
+                    Image(systemName: "trash").font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(Theme.danger)
+            }
+
+            TextField("https://mcp.example.com/mcp", text: $server.url)
+                .font(.system(size: 12))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .environment(\.layoutDirection, .leftToRight)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg2))
+
+            HStack(spacing: 8) {
+                SecureField("API key (اختیاری)", text: $server.key)
+                    .font(.system(size: 12))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg2))
+                Button {
+                    Task { await store.connectMCP(server.id) }
+                } label: {
+                    Text("اتصال")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(Theme.brand))
+                }
+                .buttonStyle(Pressable())
+            }
+
+            if !server.tools.isEmpty {
+                Text("\(server.tools.count) ابزار — " + server.tools.prefix(4).map { $0.name }.joined(separator: ", "))
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.mint)
+                    .lineLimit(3)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.bg2.opacity(0.7)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
     }
 }

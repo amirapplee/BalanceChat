@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject private var store: Store
@@ -13,7 +14,8 @@ struct SettingsView: View {
                     Text("پروایدرها").tag(0)
                     Text("بالانس").tag(1)
                     Text("ایجنت").tag(2)
-                    Text("درباره").tag(3)
+                    Text("کانکتورها").tag(3)
+                    Text("درباره").tag(4)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
@@ -24,6 +26,7 @@ struct SettingsView: View {
                         if tab == 0 { providersTab }
                         else if tab == 1 { balanceTab }
                         else if tab == 2 { agentTab }
+                        else if tab == 3 { connectorsTab }
                         else { aboutTab }
                     }
                     .padding(14)
@@ -174,6 +177,196 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    // MARK: - کانکتورها
+
+    @State private var githubToken = ""
+    @State private var sshURL = ""
+    @State private var sshKey = ""
+
+    private var connectorsTab: some View {
+        VStack(spacing: 12) {
+            Text("به ایجنت دسترسی بده: Gmail با OAuth (ورود دستگاهی، بدون redirect) و بقیه با MCP ریموت. هر کانکتور ابزارهایش خودکار در تب ایجنت ظاهر می‌شود.")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.dim)
+                .lineSpacing(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Gmail / Google
+            card {
+                HStack(spacing: 8) {
+                    Image(systemName: "envelope.fill").font(.system(size: 14)).foregroundStyle(Theme.danger)
+                    Text("Google / Gmail").font(.system(size: 14, weight: .bold))
+                    Spacer(minLength: 4)
+                    Text(store.googleConnected ? "وصل" : "قطع")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(store.googleConnected ? Theme.mint : Theme.dim)
+                }
+
+                if store.googleConnected {
+                    Text("ابزارها: gmail_search · gmail_read · gmail_send")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.mint)
+                    HStack(spacing: 8) {
+                        Text("Gmail به ایجنت دسترسی دارد").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                        Spacer(minLength: 0)
+                        Button("قطع کردن") { store.googleDisconnect() }
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.danger)
+                    }
+                } else {
+                    let g = store.googleBinding()
+                    gField("Client ID", text: g.clientId, ltr: true)
+                    gSecure("Client secret", text: g.clientSecret)
+                    Text("در Google Cloud → APIs & Services → Credentials یک OAuth client از نوع «TVs and Limited Input devices» بساز، Gmail API را فعال کن و Client ID/secret را همین‌جا بگذار. (redirect لازم نیست.)")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.dim)
+                        .lineSpacing(2)
+
+                    if let d = store.googleDevice {
+                        HStack(spacing: 8) {
+                            Text("کد:").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                            Text(d.userCode)
+                                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                            Button("کپی") { UIPasteboard.general.string = d.userCode }
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Theme.accent)
+                        }
+                        Link("باز کردن google.com/device", destination: URL(string: d.url) ?? URL(string: "https://www.google.com/device")!)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.accent)
+                        Button {
+                            Task { await store.googleFinish() }
+                        } label: {
+                            Text(store.googleBusy ? "در حال بررسی…" : "تأیید کردم — وصل کن")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14).padding(.vertical, 9)
+                                .background(Capsule().fill(Theme.brand))
+                        }
+                        .buttonStyle(Pressable())
+                    } else {
+                        Button {
+                            Task { await store.googleStart() }
+                        } label: {
+                            Text(store.googleBusy ? "…" : "وصل شدن به گوگل")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 16).padding(.vertical, 9)
+                                .background(Capsule().fill(Theme.brand))
+                        }
+                        .buttonStyle(Pressable())
+                    }
+                }
+            }
+
+            // Cloudflare
+            card {
+                HStack(spacing: 8) {
+                    Image(systemName: "cloud.fill").font(.system(size: 14)).foregroundStyle(Color(red: 0.96, green: 0.65, blue: 0.14))
+                    Text("Cloudflare Docs (MCP)").font(.system(size: 14, weight: .bold))
+                    Spacer(minLength: 0)
+                }
+                Text("بدون کلید — جستجو در مستندات Cloudflare").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                miniPrimary("افزودن و اتصال") {
+                    let url = "https://docs.mcp.cloudflare.com/mcp"
+                    if !store.settings.mcp.contains(where: { $0.url == url }) {
+                        store.settings.mcp.append(MCPServer(name: "Cloudflare Docs", url: url, key: ""))
+                    }
+                    if let s = store.settings.mcp.last(where: { $0.url == url }) {
+                        Task { await store.connectMCP(s.id) }
+                    }
+                }
+            }
+
+            // GitHub
+            card {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 13)).foregroundStyle(Theme.text)
+                    Text("GitHub (MCP)").font(.system(size: 14, weight: .bold))
+                    Spacer(minLength: 0)
+                }
+                Text("PAT کلاسیک با scope «repo» از github.com/settings/tokens").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                gSecure("Personal access token", text: $githubToken)
+                miniPrimary("افزودن و اتصال") {
+                    let token = githubToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !token.isEmpty else { store.setToast("PAT را وارد کن"); return }
+                    store.settings.mcp.append(MCPServer(name: "GitHub", url: "https://api.githubcopilot.com/mcp/", key: token))
+                    if let s = store.settings.mcp.last(where: { $0.name == "GitHub" }) {
+                        Task { await store.connectMCP(s.id) }
+                    }
+                    githubToken = ""
+                }
+            }
+
+            // SSH شخصی
+            card {
+                HStack(spacing: 8) {
+                    Image(systemName: "terminal.fill").font(.system(size: 13)).foregroundStyle(Theme.mint)
+                    Text("سرور SSH شخصی (MCP)").font(.system(size: 14, weight: .bold))
+                    Spacer(minLength: 0)
+                }
+                Text("آدرس یک سرور MCP ریموت (https) که به SSH شما وصل است").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                gField("https://…/mcp", text: $sshURL, ltr: true)
+                gSecure("کلید (اختیاری)", text: $sshKey)
+                miniPrimary("افزودن و اتصال") {
+                    let url = sshURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard url.hasPrefix("https://") else { store.setToast("آدرس باید https باشد"); return }
+                    store.settings.mcp.append(MCPServer(name: "SSH Server", url: url, key: sshKey))
+                    if let s = store.settings.mcp.last(where: { $0.url == url }) {
+                        Task { await store.connectMCP(s.id) }
+                    }
+                    sshURL = ""; sshKey = ""
+                }
+            }
+
+            card {
+                Text("Notion و Linear هنوز OAuth می‌خواهند و در نسخهٔ بعد می‌آیند. برای هر سرور دیگری، آدرسش را در تب ایجنت → سرورهای MCP اضافه کن.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.dim)
+                    .lineSpacing(3)
+            }
+        }
+    }
+
+    private func gField(_ label: String, text: Binding<String>, ltr: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim).frame(width: 86, alignment: .leading)
+            TextField(label, text: text)
+                .font(.system(size: 12))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .multilineTextAlignment(.leading)
+                .environment(\.layoutDirection, ltr ? .leftToRight : .rightToLeft)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg2))
+        }
+    }
+
+    private func gSecure(_ label: String, text: Binding<String>) -> some View {
+        HStack(spacing: 8) {
+            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim).frame(width: 86, alignment: .leading)
+            SecureField(label, text: text)
+                .font(.system(size: 12))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .environment(\.layoutDirection, .leftToRight)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg2))
+        }
+    }
+
+    private func miniPrimary(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(Capsule().fill(Theme.brand))
+        }
+        .buttonStyle(Pressable())
     }
 
     // MARK: - درباره

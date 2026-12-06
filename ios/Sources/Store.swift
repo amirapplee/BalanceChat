@@ -13,6 +13,8 @@ final class Store: ObservableObject {
     @Published var lastChoice: String?
     @Published var pendingTool: ToolAsk?
     @Published var toolStatus: String?
+    @Published var googleDevice: GoogleConnector.DeviceCode?
+    @Published var googleBusy = false
 
     private var approvalCont: CheckedContinuation<Bool, Never>?
 
@@ -437,8 +439,7 @@ final class Store: ObservableObject {
                 set: { s in if let i = self.settings.mcp.firstIndex(where: { $0.id == id }) { self.settings.mcp[i] = s } })
     }
 
-    func connectMCP(_ id: UUID) async {
-        guard let server = settings.mcp.first(where: { $0.id == id }) else { return }
+    func connectMCP(_ id: UUID) async {        guard let server = settings.mcp.first(where: { $0.id == id }) else { return }
         setToast("اتصال به MCP…")
         do {
             let tools = try await MCPClient.listTools(server)
@@ -604,6 +605,47 @@ final class Store: ObservableObject {
         if error is CancellationError { return true }
         if let u = error as? URLError, u.code == .cancelled { return true }
         return Task.isCancelled
+    }
+
+    // MARK: - کانکتورها
+
+    func googleBinding() -> Binding<GoogleConfig> {
+        Binding(get: { self.settings.google ?? GoogleConfig() },
+                set: { self.settings.google = $0 })
+    }
+
+    var googleConnected: Bool { settings.google?.refreshToken.isEmpty == false }
+
+    func googleStart() async {
+        googleBusy = true
+        defer { googleBusy = false }
+        do {
+            googleDevice = try await GoogleConnector.start(settings: settings)
+            setToast("کد را در google.com/device وارد کن و تأیید کن", 6000)
+        } catch {
+            setToast("Google: \(error.localizedDescription)")
+        }
+    }
+
+    func googleFinish() async {
+        guard let device = googleDevice else { return }
+        googleBusy = true
+        defer { googleBusy = false }
+        do {
+            let config = try await GoogleConnector.poll(settings: settings, device: device)
+            settings.google = config
+            googleDevice = nil
+            setToast("Gmail وصل شد — gmail_search / gmail_read / gmail_send فعال شد", 6000)
+        } catch {
+            setToast("Google: \(error.localizedDescription)")
+        }
+    }
+
+    func googleDisconnect() {
+        settings.google?.refreshToken = ""
+        settings.google?.accessToken = ""
+        settings.google?.expiresAt = nil
+        setToast("Gmail قطع شد")
     }
 
     // MARK: - کمکی‌ها

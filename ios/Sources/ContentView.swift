@@ -193,10 +193,17 @@ struct ContentView: View {
                         if conv.messages.isEmpty && !store.generating {
                             emptyState
                         }
-                        ForEach(conv.messages) { m in
-                            MessageBubble(role: m.role, text: m.content,
-                                          meta: m.role == .assistant ? metaLine(m) : nil,
-                                          images: m.images, toolName: m.toolName)
+                        ForEach(conv.messages.indices, id: \.self) { idx in
+                            let m = conv.messages[idx]
+                            if m.role == .tool {
+                                if idx == 0 || conv.messages[idx - 1].role != .tool {
+                                    StepsCard(steps: Array(conv.messages[idx...].prefix { $0.role == .tool }))
+                                }
+                            } else {
+                                MessageBubble(role: m.role, text: m.content,
+                                              meta: m.role == .assistant ? metaLine(m) : nil,
+                                              images: m.images, toolName: m.toolName)
+                            }
                         }
                         if store.generating {
                             MessageBubble(role: .assistant, text: store.streamText)
@@ -498,5 +505,67 @@ struct MessageBubble: View {
         case .tool: return AnyShapeStyle(Theme.mint.opacity(0.1))
         case .assistant: return AnyShapeStyle(Theme.card)
         }
+    }
+}
+
+
+
+/// مرحله‌های ایجنت زیر هر کار، مرحله‌به‌مرحله (باز/بسته)
+struct StepsCard: View {
+    let steps: [Message]
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeOut(duration: 0.2)) { open.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.mint)
+                    Text("\(steps.count) مرحله")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.mint)
+                    Spacer(minLength: 0)
+                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.dim)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(Pressable())
+
+            if open {
+                ForEach(steps) { s in
+                    HStack(alignment: .top, spacing: 8) {
+                        Rectangle().fill(Theme.mint.opacity(0.35)).frame(width: 2)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(s.toolName ?? "ابزار")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                            if let a = s.toolArgs, !a.isEmpty {
+                                Text(a)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(Theme.dim)
+                                    .lineLimit(2)
+                                    .environment(\.layoutDirection, .leftToRight)
+                            }
+                            Text(s.content)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.dim)
+                                .lineLimit(6)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                }
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.bg2.opacity(0.7)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

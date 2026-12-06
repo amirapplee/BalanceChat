@@ -93,6 +93,48 @@ enum ToolBox {
                 ]
             ])
         }
+        if settings.google?.refreshToken.isEmpty == false {
+            out.append([
+                "type": "function",
+                "function": [
+                    "name": "gmail_search",
+                    "description": "جستجو در ایمیل‌های Gmail (مثلا from:x subject:y)",
+                    "parameters": [
+                        "type": "object",
+                        "properties": ["query": ["type": "string", "description": "عبارت جستجوی Gmail"]],
+                        "required": ["query"]
+                    ]
+                ]
+            ])
+            out.append([
+                "type": "function",
+                "function": [
+                    "name": "gmail_read",
+                    "description": "خواندن یک ایمیل با شناسه",
+                    "parameters": [
+                        "type": "object",
+                        "properties": ["id": ["type": "string", "description": "شناسهٔ پیام Gmail"]],
+                        "required": ["id"]
+                    ]
+                ]
+            ])
+            out.append([
+                "type": "function",
+                "function": [
+                    "name": "gmail_send",
+                    "description": "فرستادن ایمیل با Gmail (پس از تأیید کاربر)",
+                    "parameters": [
+                        "type": "object",
+                        "properties": [
+                            "to": ["type": "string", "description": "ایمیل گیرنده"],
+                            "subject": ["type": "string", "description": "موضوع"],
+                            "body": ["type": "string", "description": "متن ایمیل"]
+                        ],
+                        "required": ["to", "subject", "body"]
+                    ]
+                ]
+            ])
+        }
         for s in settings.mcp where s.enabled && !s.url.isEmpty {
             for t in s.tools {
                 let schema = (try? JSONSerialization.jsonObject(with: Data(t.schema.utf8)))
@@ -122,6 +164,24 @@ enum ToolBox {
             let args = arguments(call)
             guard let expr = args["expression"] as? String else { throw ToolError.message("expression لازم است") }
             return try calculator(expr)
+        }
+        if call.name.hasPrefix("gmail_") {
+            guard let g = settings.google, !g.refreshToken.isEmpty else {
+                throw ToolError.message("اول Google/Gmail را در تب کانکتورها وصل کنید")
+            }
+            let args = arguments(call)
+            switch call.name {
+            case "gmail_search":
+                return try await GoogleConnector.search(settings, query: args["query"] as? String ?? "")
+            case "gmail_read":
+                return try await GoogleConnector.read(settings, id: args["id"] as? String ?? "")
+            default:
+                let to = args["to"] as? String ?? ""
+                let subject = args["subject"] as? String ?? ""
+                let body = args["body"] as? String ?? ""
+                guard !to.isEmpty else { throw ToolError.message("گیرنده لازم است") }
+                return try await GoogleConnector.send(settings, to: to, subject: subject, body: body)
+            }
         }
         if call.name.hasPrefix("mcp__"),
            let hit = findMCP(in: settings.mcp, named: call.name) {

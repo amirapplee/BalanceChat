@@ -650,11 +650,11 @@ final class Store: ObservableObject {
 
     // MARK: - کمکی‌ها
 
-    func setToast(_ message: String) {
+    func setToast(_ message: String, _ milliseconds: UInt64 = 2600) {
         toast = message
         toastTask?.cancel()
         toastTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            try? await Task.sleep(nanoseconds: milliseconds * 1_000_000)
             if !Task.isCancelled { self?.toast = nil }
         }
     }
